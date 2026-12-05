@@ -98,10 +98,28 @@ const TablaConFiltro = ({ datos, tipo, setDatos, editarAuditoriaId }) => {
   // Devuelve true si el importe de la atención es 0 (o no es un número válido)
   const importeEsCero = (row) => (parseFloat(row.valorTotal) || 0) <= 0;
 
+  // Devuelve las filas con débito > 0 pero sin motivo elegido
+  const obtenerFilasSinMotivo = () =>
+    filteredRows.filter((row) => {
+      const rowKey = row.original.idAtencion;
+      const porcentaje = parseFloat(inputValues[rowKey]) || 0;
+      const motivo = motivosValues[rowKey]?.motivo;
+      return porcentaje > 0 && !motivo;
+    });
+
   const handleInputChange = (rowId, value) => {
     const fila = datos.find((d) => d.idAtencion === rowId);
     if (fila && importeEsCero(fila)) return;   // importe 0: no se permite debitar
+
     setInputValues((prev) => ({ ...prev, [rowId]: value }));
+
+    // Si el débito queda en 0 o vacío, se descarta el motivo
+    if (!(parseFloat(value) > 0)) {
+      setMotivosValues((prev) => {
+        const { [rowId]: _, ...resto } = prev;
+        return resto;
+      });
+    }
   };
 
   const handleCheckboxChange = (rowId, isChecked) => {
@@ -210,12 +228,20 @@ const TablaConFiltro = ({ datos, tipo, setDatos, editarAuditoriaId }) => {
           header: "Motivo",
           cell: ({ row }) => {
             const rowKey = row.original.idAtencion;
+            const faltaMotivo =
+              parseFloat(inputValues[rowKey]) > 0 && !motivosValues[rowKey]?.motivo;
             return (
               <select
                 value={motivosValues[rowKey]?.motivo || ""}
                 onChange={(e) => handleMotivoChange(rowKey, Number(e.target.value))}
                 disabled={parseFloat(inputValues[rowKey]) <= 0 || isNaN(parseFloat(inputValues[rowKey]))}
-                style={{ padding: '6px', borderRadius: '5px', border: '1px solid #ccc', backgroundColor: parseFloat(inputValues[rowKey]) > 0 ? 'white' : '#f0f0f0' }}
+                title={faltaMotivo ? "Debés seleccionar un motivo para este débito" : ""}
+                style={{
+                  padding: '6px',
+                  borderRadius: '5px',
+                  border: faltaMotivo ? '2px solid #d32f2f' : '1px solid #ccc',
+                  backgroundColor: parseFloat(inputValues[rowKey]) > 0 ? 'white' : '#f0f0f0'
+                }}
               >
                 <option value="">Seleccionar motivo</option>
                 {motivos.map((motivo) => (
@@ -311,12 +337,20 @@ const TablaConFiltro = ({ datos, tipo, setDatos, editarAuditoriaId }) => {
           header: "Motivo",
           cell: ({ row }) => {
             const rowKey = row.original.idAtencion;
+            const faltaMotivo =
+              parseFloat(inputValues[rowKey]) > 0 && !motivosValues[rowKey]?.motivo;
             return (
              <select
                 value={motivosValues[rowKey]?.motivo || ""}
                 onChange={(e) => handleMotivoChange(rowKey, Number(e.target.value))}
                 disabled={parseFloat(inputValues[rowKey]) <= 0 || isNaN(parseFloat(inputValues[rowKey]))}
-                style={{ padding: '6px', borderRadius: '5px', border: '1px solid #ccc', backgroundColor: parseFloat(inputValues[rowKey]) > 0 ? 'white' : '#f0f0f0' }}
+                title={faltaMotivo ? "Debés seleccionar un motivo para este débito" : ""}
+                style={{
+                  padding: '6px',
+                  borderRadius: '5px',
+                  border: faltaMotivo ? '2px solid #d32f2f' : '1px solid #ccc',
+                  backgroundColor: parseFloat(inputValues[rowKey]) > 0 ? 'white' : '#f0f0f0'
+                }}
               >
               <option value="">Seleccionar motivo</option>
               {motivos.map((motivo) => (
@@ -501,6 +535,17 @@ const TablaConFiltro = ({ datos, tipo, setDatos, editarAuditoriaId }) => {
   };
 
   const handleGuardarBorrador = async () => {
+  // Validación: no se puede guardar un débito sin motivo
+  const sinMotivo = obtenerFilasSinMotivo();
+  if (sinMotivo.length > 0) {
+    Swal.fire({
+      icon: 'warning',
+      title: 'Faltan motivos',
+      text: `Hay ${sinMotivo.length} atención(es) con débito y sin motivo.`,
+    });
+    return;
+  }
+
   const registros = filteredRows.map((row) => {
     const original = row.original;
     const rowKey = original.idAtencion;
@@ -570,6 +615,23 @@ const TablaConFiltro = ({ datos, tipo, setDatos, editarAuditoriaId }) => {
         icon: 'warning',
         title: 'Faltan registros por revisar',
         text: 'Debés marcar todos los registros antes de enviarlos.',
+        confirmButtonText: 'Entendido',
+      });
+      return;
+    }
+
+    // Validación: toda atención con débito debe tener un motivo
+    const sinMotivo = obtenerFilasSinMotivo();
+    if (sinMotivo.length > 0) {
+      const ids = sinMotivo
+        .slice(0, 10)
+        .map((r) => r.original.idAtencion)
+        .join(', ');
+
+      Swal.fire({
+        icon: 'warning',
+        title: 'Faltan motivos',
+        text: `Hay ${sinMotivo.length} atención(es) con débito y sin motivo seleccionado. IDs: ${ids}${sinMotivo.length > 10 ? '...' : ''}`,
         confirmButtonText: 'Entendido',
       });
       return;
